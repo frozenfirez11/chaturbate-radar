@@ -1,0 +1,5 @@
+GEMINI.md
+push-local-dev.sh
+node_modules/
+.DS_Store
+*.log

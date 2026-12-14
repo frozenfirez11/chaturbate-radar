@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Chaturbate Radar — User Guide &amp; Global Settings</title>
+  <style>
+    :root {
+      --bg: #020617;
+      --surface: #0f172a;
+      --card: #1e293b;
+      --border: #334155;
+      --text: #e2e8f0;
+      --muted: #94a3b8;
+      --accent: #3b82f6;
+      --accent-soft: #93c5fd;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.6;
+    }
+    .wrap { max-width: 980px; margin: 0 auto; padding: 36px 20px 64px; }
+    header {
+      background: linear-gradient(135deg, #0f172a, #1e293b);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 28px;
+      margin-bottom: 24px;
+    }
+    h1 { margin: 0 0 8px; font-size: 28px; color: #f8fafc; }
+    h2 { margin: 28px 0 12px; font-size: 20px; color: #f8fafc; }
+    h3 { margin: 0 0 8px; font-size: 15px; color: var(--accent-soft); }
+    p { margin: 0 0 12px; color: var(--muted); }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 16px; }
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 18px;
+    }
+    ul { margin: 0; padding-left: 18px; color: #cbd5e1; }
+    li { margin-bottom: 6px; }
+    code, kbd {
+      background: #020617;
+      border: 1px solid #475569;
+      border-radius: 4px;
+      padding: 1px 6px;
+      font-size: 12px;
+      color: var(--accent-soft);
+    }
+    .btn {
+      display: inline-block;
+      background: var(--accent);
+      color: #fff;
+      text-decoration: none;
+      font-weight: 700;
+      padding: 10px 16px;
+      border-radius: 8px;
+      margin-top: 8px;
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <h1>📡 Chaturbate Radar</h1>
+      <p>Live Discover browser, multi-stream HLS previews, interactive Pie &amp; XY filter charts, Multi-Cam Stage, Theater Mode, and local Watch History.</p>
+      <a class="btn" href="../chaturbate-radar.user.js">Install Userscript (.user.js)</a>
+      <div style="margin-top:18px;">
+        <img src="demo.gif" alt="Chaturbate Radar Demo" style="width:100%;max-width:720px;border-radius:10px;border:1px solid #334155;">
+      </div>
+    </header>
+
+    <h2>Core Modules</h2>
+    <div class="grid">
+      <div class="card">
+        <h3>🔍 Discover &amp; Card Controls</h3>
+        <ul>
+          <li><strong>Click thumbnail / video</strong>: Launch full Theater Mode.</li>
+          <li><strong>Footer icon bar</strong>: <code>🔍</code> Hover/Side Zoom, <code>🔇</code> Audio (<code>Shift+Click</code> solo), <code>▶</code> Manual Live, <code>✕</code> Hide.</li>
+          <li><strong>Live Modes</strong>: <code>Auto</code> (center rows), <code>Hover</code>, or <code>Off</code>.</li>
+          <li><strong>Side Preview</strong>: Persistent split-screen large preview pane.</li>
+        </ul>
+      </div>
+      <div class="card">
+        <h3>📈 Filters &amp; Interactive Charts</h3>
+        <ul>
+          <li>Filter by <strong>Tags</strong>, <strong>Countries</strong>, <strong>Stream Quality</strong>, and <strong>Age</strong> presets or custom ranges.</li>
+          <li>Click any <strong>Pie slice</strong> or <strong>XY bar</strong> in <code>📈 Charts</code> to filter live rooms immediately.</li>
+          <li>Save and recall filter combinations with <code>★ Save Filter</code>.</li>
+        </ul>
+      </div>
+      <div class="card">
+        <h3>⛶ Theater Mode &amp; 🎬 Stage</h3>
+        <ul>
+          <li><code>◀ Prev</code> / <code>☷ Streams</code> / <code>Next ▶</code> cycles Stage or Discover depending on the active tab.</li>
+          <li>Shortcuts: <code>←</code>/<code>→</code> Prev/Next, <code>M</code> Mute, <code>Esc</code> Back/Close.</li>
+          <li><strong>Live Stage</strong>: Watch up to 9 streams in Stage or Grid layouts with named groups and drag-to-swap tiles.</li>
+        </ul>
+      </div>
+    </div>
+
+    <h2>⚙ Global Settings &amp; Persistence</h2>
+    <div class="card">
+      <ul>
+        <li>Open <strong>⚙ Settings &amp; Guide</strong> from Discover, Stage, Theater, or the Tampermonkey extension menu.</li>
+        <li>Configure defaults for Live Mode, Card Size, Side Preview, Theater Chat, <code>☷ Streams</code> default tab, Stage layout/max slots, and <strong>Restore Open Views on Refresh</strong>.</li>
+        <li>All data (filters, Stage groups, Watch History) stays 100% local in your browser.</li>
+      </ul>
+    </div>
+  </div>
+</body>
+</html>
