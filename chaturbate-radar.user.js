@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name             Chaturbate Radar
 // @namespace        https://github.com/frozenfirez11/chaturbate-radar
-// @version          1.0.12
+// @version          1.0.12.1
 // @description      Live Discover browser with multi-stream previews, Side Preview, Hover Zoom, Interactive Country/Age/Tag Filters & Analytics Charts, Multi-Cam Stage, Theater Mode, and Watch Stats. Runs standalone or side-by-side with Chaturbate Enhancer.
 // @author           frozenfirez11
 // @license          PolyForm-Noncommercial-1.0.0
@@ -28,10 +28,12 @@
 (function() {
 'use strict';
 
-const gVersion = '1.0.12';
+const gVersion = '1.0.12.1';
 const RADAR_SETTINGS_KEY = 'cb-radar-settings';
 const LEGACY_SETTINGS_KEY = 'cb-enh-settings';
 const RADAR_DONATE_CONFIG = {
+	kofiShopUrl: 'https://ko-fi.com/s/b55e78c4d1',
+	kofiUrl: 'https://ko-fi.com/frozenfirez',
 	btcAddress: 'bc1qws253dglp7wgs9ka7r7zvpqm9w56ufpyy8vnkd',
 	xmrAddress: '', // Optional: paste your Monero address
 	btcpayUrl: ''   // Optional: public BTCPay URL (do not use local-only *.thor.* URLs)
@@ -7868,6 +7870,12 @@ function radarSettingsRenderDonate() {
 		return;
 	}
 	const parts = [];
+	if(RADAR_DONATE_CONFIG.kofiShopUrl) {
+		parts.push(`<a class="cb-rs-btn primary" href="${RADAR_DONATE_CONFIG.kofiShopUrl}" target="_blank" rel="noopener">🚀 Get Chaturbate Radar Pro</a>`);
+	}
+	if(RADAR_DONATE_CONFIG.kofiUrl) {
+		parts.push(`<a class="cb-rs-btn" href="${RADAR_DONATE_CONFIG.kofiUrl}" target="_blank" rel="noopener">☕ Support on Ko-fi</a>`);
+	}
 	if(RADAR_DONATE_CONFIG.btcpayUrl) {
 		parts.push(`<a class="cb-rs-btn primary" href="${RADAR_DONATE_CONFIG.btcpayUrl}" target="_blank" rel="noopener">⚡ Donate via BTCPay Server</a>`);
 	}

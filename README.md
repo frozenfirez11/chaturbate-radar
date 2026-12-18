@@ -35,6 +35,11 @@ Live Discover browser, multi-stream HLS previews, interactive Pie & XY filter ch
 
 Chaturbate Radar requires **no `@connect` / cross-origin permissions** (`GM.xmlHttpRequest` is not used). All API calls are same-origin and HLS stream manifests use standard browser CORS. No data is sent to any third-party server.
 
+## Get Pro & Support
+
+- **Chaturbate Radar Pro** (latest multi-stream grid, Audio Stage mixer, configurable toolbars, pagination, Private/Spy mode & more): [Get Pro on Ko-fi](https://ko-fi.com/s/b55e78c4d1)
+- **Support / Tips**: [ko-fi.com/frozenfirez](https://ko-fi.com/frozenfirez)
+
 ## Verification
 
 ```bash
