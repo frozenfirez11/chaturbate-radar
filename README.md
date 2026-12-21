@@ -37,8 +37,11 @@ Chaturbate Radar requires **no `@connect` / cross-origin permissions** (`GM.xmlH
 
 ## Get Pro & Support
 
-- **Chaturbate Radar Pro** (latest multi-stream grid, Audio Stage mixer, configurable toolbars, pagination, Private/Spy mode & more): [Get Pro on Ko-fi](https://ko-fi.com/s/b55e78c4d1)
-- **Support / Tips**: [ko-fi.com/frozenfirez](https://ko-fi.com/frozenfirez)
+- **Chaturbate Radar Pro (v1.0.36.3)** — [Get Pro on Ko-fi](https://ko-fi.com/s/b55e78c4d1):
+  - **Local AI Chat Co-Pilot (Theater Mode):** Works with your own local/LAN Ollama server — includes live `/embed/` room chat integration, `💡 Presets ▾` pop-up with **`⚡ AI Suggest`** (generates room/chat-tailored preset ideas), reply continuity from your prior messages, **Private Chat (PM) auto-drafting**, and safe 1-click `↙ Insert` (draft-only, never auto-sends).
+  - **Audio Stage Mixer & Active Audio Pop-Out:** View and solo/mute all unmuted streams with thumbnail previews across Discover, Stage, and Theater.
+  - **Multi-Page Discover & Theater Pagination**, **Private / Spy Show Filtering**, **Following Sync**, **Configurable Toolbars**, and **Global Stream Optimizer**.
+- **Support / Tips:** [ko-fi.com/frozenfirez](https://ko-fi.com/frozenfirez)
 
 ## Verification
 
