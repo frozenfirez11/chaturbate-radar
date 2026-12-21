@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name             Chaturbate Radar
 // @namespace        https://github.com/frozenfirez11/chaturbate-radar
-// @version          1.0.12.1
+// @version          1.0.13.0
 // @description      Live Discover browser with multi-stream previews, Side Preview, Hover Zoom, Interactive Country/Age/Tag Filters & Analytics Charts, Multi-Cam Stage, Theater Mode, and Watch Stats. Runs standalone or side-by-side with Chaturbate Enhancer.
 // @author           frozenfirez11
 // @license          PolyForm-Noncommercial-1.0.0
@@ -28,7 +28,7 @@
 (function() {
 'use strict';
 
-const gVersion = '1.0.12.1';
+const gVersion = '1.0.13.0';
 const RADAR_SETTINGS_KEY = 'cb-radar-settings';
 const LEGACY_SETTINGS_KEY = 'cb-enh-settings';
 const RADAR_DONATE_CONFIG = {
@@ -480,6 +480,7 @@ function stageEnsureStylesAndDOM() {
 		}
 		.cb-enh-stage-tile video {
 			width: 100%; height: 100%; object-fit: contain; background: #000;
+			pointer-events: none; -webkit-user-drag: none; user-select: none;
 		}
 		.cb-enh-stage-tile-bar {
 			position: absolute; left: 0; right: 0; top: 0;
@@ -1007,6 +1008,9 @@ function stageCreateTile(username) {
 	tile.draggable = true;
 
 	const video = document.createElement('video');
+	video.setAttribute('autoplay', '');
+	video.setAttribute('playsinline', '');
+	video.setAttribute('muted', '');
 	video.autoplay = true;
 	video.playsInline = true;
 	video.muted = true;
@@ -1280,7 +1284,8 @@ function stageFetchAndAttach(entry, delayMs = 0) {
 				entry.hls = null;
 				stageResetVideoElement(entry.video);
 				if(entry.video) {
-					entry.video.muted = keepMuted;
+					const curMuted = Boolean(entry.video.muted);
+					entry.video.muted = curMuted;
 					entry.video.volume = keepVolume;
 					stageSyncAudioUI(entry);
 				}
@@ -1943,6 +1948,7 @@ function initLiveStage() {
 
 	const stageOverlayEl = document.getElementById('cb-enh-stage-overlay');
 	let gStageDragUser = null;
+	let gStageDragMeta = null;
 	let gStageTouchDrag = null;
 	const stageHandleDropOnTarget = (dragUser, targetEl) => {
 		if(!dragUser || !targetEl) {
@@ -1981,6 +1987,13 @@ function initLiveStage() {
 			return;
 		}
 		gStageDragUser = tile.dataset.username;
+		gStageDragMeta = {
+			user: gStageDragUser,
+			x: Number(e.clientX) || 0,
+			y: Number(e.clientY) || 0,
+			t: Date.now(),
+			dropped: false
+		};
 		tile.classList.add('is-dragging');
 		if(e.dataTransfer) {
 			e.dataTransfer.effectAllowed = 'move';
@@ -2016,17 +2029,33 @@ function initLiveStage() {
 		e.preventDefault();
 		const dragUser = gStageDragUser;
 		gStageDragUser = null;
+		if(gStageDragMeta && gStageDragMeta.user === dragUser) {
+			gStageDragMeta.dropped = true;
+		}
 		stageOverlayEl.querySelectorAll('.cb-enh-stage-tile.is-dragging, .cb-enh-stage-tile.is-drop-target').forEach(el => {
 			el.classList.remove('is-dragging', 'is-drop-target');
 		});
 		stageHandleDropOnTarget(dragUser, e.target);
 	});
 
-	stageOverlayEl?.addEventListener('dragend', () => {
+	stageOverlayEl?.addEventListener('dragend', (e) => {
+		const meta = gStageDragMeta;
 		gStageDragUser = null;
+		gStageDragMeta = null;
 		stageOverlayEl.querySelectorAll('.cb-enh-stage-tile.is-dragging, .cb-enh-stage-tile.is-drop-target').forEach(el => {
 			el.classList.remove('is-dragging', 'is-drop-target');
 		});
+		if(meta && !meta.dropped && gStageOpen && !gDiscoverOpen && !gTheaterOpen) {
+			const hasCoords = Boolean(e.clientX || e.clientY);
+			const dist = hasCoords ? Math.hypot(e.clientX - meta.x, e.clientY - meta.y) : 0;
+			const elapsed = Date.now() - meta.t;
+			if((hasCoords && dist < 24) || elapsed < 450) {
+				const entry = gStageStreams.get(meta.user);
+				if(entry) {
+					stageToggleAudio(entry, !e.shiftKey);
+				}
+			}
+		}
 	});
 
 	stageOverlayEl?.addEventListener('touchstart', (e) => {
@@ -2186,6 +2215,7 @@ function discoverDefaultFilters() {
 		maxViewers: '',
 		minAge: '',
 		maxAge: '',
+		ageRanges: '',
 		country: '',
 		qualities: '',
 		minOnlineMins: ''
@@ -2907,7 +2937,8 @@ function discoverEnsureStylesAndDOM() {
 			border-radius: 6px; padding: 4px 8px; font-size: 11px; font-weight: 600; cursor: pointer;
 		}
 		.cb-enh-disc-age-pill:hover { background: #334155; color: #fff; }
-		.cb-enh-disc-age-pill.active { background: #2563eb; border-color: #60a5fa; color: #fff; }
+		.cb-enh-disc-age-pill.active, .cb-enh-disc-age-pill.inc { background: #2563eb; border-color: #60a5fa; color: #fff; }
+		.cb-enh-disc-age-pill.exc { background: #7f1d1d; border-color: #f87171; color: #fecaca; text-decoration: line-through; }
 		#cb-enh-disc-charts {
 			display: none; grid-template-columns: repeat(4, minmax(200px, 1fr)); gap: 10px;
 			padding: 10px 12px; background: rgba(15, 23, 42, 0.94);
@@ -2935,8 +2966,12 @@ function discoverEnsureStylesAndDOM() {
 		.cb-radar-chart-leg-item {
 			display: flex; align-items: center; gap: 5px; cursor: pointer;
 			padding: 1px 4px; border-radius: 4px; color: #cbd5e1; white-space: nowrap;
+			border: 1px solid transparent;
 		}
 		.cb-radar-chart-leg-item:hover { background: #1e293b; color: #fff; }
+		.cb-radar-chart-leg-item.inc { background: rgba(37, 99, 235, 0.25); border-color: #60a5fa; color: #fff; font-weight: 700; }
+		.cb-radar-chart-leg-item.exc { background: rgba(127, 29, 29, 0.35); border-color: #f87171; color: #fca5a5; text-decoration: line-through; }
+		.cb-radar-chart-leg-item.dim { opacity: 0.55; }
 		.cb-radar-chart-swatch {
 			width: 8px; height: 8px; border-radius: 2px; flex: 0 0 auto;
 		}
@@ -3307,10 +3342,8 @@ function discoverRenderCountryBubbles() {
 
 	const counts = new Map();
 	gDiscoverRooms.forEach(r => {
-		const c = String(r.country || '').trim().toUpperCase();
-		if(c) {
-			counts.set(c, (counts.get(c) || 0) + 1);
-		}
+		const c = String(r.country || '').trim().toUpperCase() || 'UNKNOWN';
+		counts.set(c, (counts.get(c) || 0) + 1);
 	});
 
 	const ordered = [];
@@ -3351,35 +3384,99 @@ function discoverRenderCountryBubbles() {
 	box.appendChild(frag);
 }
 
+function discoverNormalizeAgeKey(minStr, maxStr) {
+	const mn = String(minStr ?? '').trim();
+	const mx = String(maxStr ?? '').trim();
+	if(!mn && !mx) return '';
+	return mn + '-' + mx;
+}
+
+function discoverParseAgeRangeBounds(key) {
+	const parts = String(key || '').split('-');
+	const mn = parts[0] ? parseInt(parts[0], 10) : null;
+	const mx = parts[1] ? parseInt(parts[1], 10) : null;
+	return {
+		key: discoverNormalizeAgeKey(parts[0] || '', parts[1] || ''),
+		min: Number.isFinite(mn) ? mn : null,
+		max: Number.isFinite(mx) ? mx : null
+	};
+}
+
+function discoverParseAgeFilter(str) {
+	const tokens = String(str || '').split(/[\s,]+/).map(s => s.trim()).filter(Boolean);
+	const inc = [];
+	const exc = [];
+	tokens.forEach(tok => {
+		if(tok.startsWith('-')) {
+			const k = tok.slice(1).trim();
+			if(k && !exc.includes(k)) exc.push(k);
+		}
+		else if(!inc.includes(tok)) {
+			inc.push(tok);
+		}
+	});
+	return { inc, exc };
+}
+
 function discoverSyncAgePresetPills() {
 	const wrap = document.getElementById('cb-enh-disc-age-presets');
 	if(!wrap) {
 		return;
 	}
+	let { inc, exc } = discoverParseAgeFilter(gDiscoverFilters.ageRanges);
 	const minA = String(gDiscoverFilters.minAge ?? '').trim();
 	const maxA = String(gDiscoverFilters.maxAge ?? '').trim();
+	if(inc.length === 1 && exc.length === 0 && (minA || maxA) && discoverNormalizeAgeKey(minA, maxA) !== inc[0]) {
+		gDiscoverFilters.ageRanges = '';
+		inc = [];
+	}
+	const incSet = new Set(inc);
+	const excSet = new Set(exc);
+	const hasRanges = inc.length > 0 || exc.length > 0;
 	let matchedPreset = false;
 	wrap.querySelectorAll('.cb-enh-disc-age-pill[data-min]').forEach(btn => {
-		const isMatch = (btn.dataset.min || '') === minA && (btn.dataset.max || '') === maxA;
-		btn.classList.toggle('active', isMatch);
-		if(isMatch) matchedPreset = true;
+		const mn = btn.dataset.min || '';
+		const mx = btn.dataset.max || '';
+		const key = discoverNormalizeAgeKey(mn, mx);
+		if(!key) {
+			const isAll = !hasRanges && !minA && !maxA;
+			btn.classList.toggle('active', isAll);
+			btn.classList.remove('inc', 'exc');
+			return;
+		}
+		const isInc = hasRanges ? incSet.has(key) : (mn === minA && mx === maxA);
+		const isExc = hasRanges && excSet.has(key);
+		btn.classList.toggle('active', isInc);
+		btn.classList.toggle('inc', isInc);
+		btn.classList.toggle('exc', isExc);
+		btn.title = 'Click: include | Right-click (or Shift+click): exclude';
+		if(isInc || isExc) matchedPreset = true;
 	});
 	const customBtn = wrap.querySelector('.cb-enh-disc-age-pill[data-custom="1"]');
 	if(customBtn) {
-		customBtn.classList.toggle('active', !matchedPreset && Boolean(minA || maxA));
+		customBtn.classList.toggle('active', !hasRanges && !matchedPreset && Boolean(minA || maxA));
 	}
 }
 
 const RADAR_CHART_COLORS = ['#3b82f6', '#10b981', '#f59e0b', '#ec4899', '#8b5cf6', '#06b6d4', '#64748b'];
 
-function discoverBuildPieChartCard(title, items, filterAttr) {
+function discoverGetChartItemState(val, stateOpts) {
+	if(!val || !stateOpts) return '';
+	if(stateOpts.excSet && stateOpts.excSet.has(val)) return 'exc';
+	if(stateOpts.incSet && stateOpts.incSet.has(val)) return 'inc';
+	if(stateOpts.incSet && stateOpts.incSet.size > 0) return 'dim';
+	return '';
+}
+
+function discoverBuildPieChartCard(title, items, filterAttr, stateOpts = null) {
 	const total = items.reduce((s, it) => s + it.count, 0);
 	const card = document.createElement('div');
 	card.className = 'cb-radar-chart-card';
 	card.dataset.chartFilter = filterAttr || '';
+	const activeCount = (stateOpts?.incSet?.size || 0) + (stateOpts?.excSet?.size || 0);
 	const head = document.createElement('div');
 	head.className = 'cb-radar-chart-title';
-	head.innerHTML = `<span>${title}</span><span style="color:#64748b;font-weight:500;">${total} rooms</span>`;
+	head.innerHTML = `<span>${title}${activeCount ? ` <span style="color:#60a5fa;font-weight:600;">(${activeCount})</span>` : ''}</span><span style="color:#64748b;font-weight:500;">${total} rooms</span>`;
 	card.appendChild(head);
 
 	const body = document.createElement('div');
@@ -3402,8 +3499,12 @@ function discoverBuildPieChartCard(title, items, filterAttr) {
 		const frac = it.count / total;
 		const sweep = frac * Math.PI * 2;
 		const attr = it.value ? ` data-${filterAttr}="${it.value}"` : '';
+		const st = discoverGetChartItemState(it.value, stateOpts);
+		const sliceExtra = st === 'inc'
+			? ' stroke="#ffffff" stroke-width="1.8"'
+			: (st === 'exc' ? ' opacity="0.32" stroke="#f87171" stroke-width="1.2" stroke-dasharray="3 2"' : (st === 'dim' ? ' opacity="0.52"' : ''));
 		if(frac >= 0.999) {
-			paths += `<circle cx="${cx}" cy="${cy}" r="${(rOuter + rInner) / 2}" fill="none" stroke="${color}" stroke-width="${rOuter - rInner}" class="cb-radar-chart-bar-hit"${attr}><title>${it.label}: ${it.count} (100%)</title></circle>`;
+			paths += `<circle cx="${cx}" cy="${cy}" r="${(rOuter + rInner) / 2}" fill="none" stroke="${color}" stroke-width="${rOuter - rInner}" class="cb-radar-chart-bar-hit"${attr}${st === 'dim' ? ' opacity="0.52"' : ''}><title>${it.label}: ${it.count} (100%)</title></circle>`;
 		}
 		else {
 			const end = angle + sweep;
@@ -3417,7 +3518,7 @@ function discoverBuildPieChartCard(title, items, filterAttr) {
 			const y4 = cy + rInner * Math.sin(angle);
 			const large = sweep > Math.PI ? 1 : 0;
 			const pct = Math.round(frac * 100);
-			paths += `<path d="M ${x1.toFixed(2)} ${y1.toFixed(2)} A ${rOuter} ${rOuter} 0 ${large} 1 ${x2.toFixed(2)} ${y2.toFixed(2)} L ${x3.toFixed(2)} ${y3.toFixed(2)} A ${rInner} ${rInner} 0 ${large} 0 ${x4.toFixed(2)} ${y4.toFixed(2)} Z" fill="${color}" class="cb-radar-chart-bar-hit"${attr}><title>${it.label}: ${it.count} (${pct}%)</title></path>`;
+			paths += `<path d="M ${x1.toFixed(2)} ${y1.toFixed(2)} A ${rOuter} ${rOuter} 0 ${large} 1 ${x2.toFixed(2)} ${y2.toFixed(2)} L ${x3.toFixed(2)} ${y3.toFixed(2)} A ${rInner} ${rInner} 0 ${large} 0 ${x4.toFixed(2)} ${y4.toFixed(2)} Z" fill="${color}" class="cb-radar-chart-bar-hit"${attr}${sliceExtra}><title>${it.label}: ${it.count} (${pct}%)</title></path>`;
 			angle = end;
 		}
 	});
@@ -3431,10 +3532,12 @@ function discoverBuildPieChartCard(title, items, filterAttr) {
 	items.forEach((it, idx) => {
 		const color = it.color || RADAR_CHART_COLORS[idx % RADAR_CHART_COLORS.length];
 		const pct = Math.round((it.count / total) * 100);
+		const st = discoverGetChartItemState(it.value, stateOpts);
 		const row = document.createElement('div');
-		row.className = 'cb-radar-chart-leg-item';
+		row.className = 'cb-radar-chart-leg-item' + (st ? ' ' + st : '');
 		if(it.value) row.setAttribute('data-' + filterAttr, it.value);
-		row.innerHTML = `<span class="cb-radar-chart-swatch" style="background:${color};"></span><span style="overflow:hidden;text-overflow:ellipsis;flex:1;">${it.label}</span><span style="color:#94a3b8;font-weight:600;">${it.count} (${pct}%)</span>`;
+		const badge = st === 'inc' ? '<span style="color:#60a5fa;font-size:10px;">✓</span>' : (st === 'exc' ? '<span style="color:#f87171;font-size:10px;">✕</span>' : '');
+		row.innerHTML = `<span class="cb-radar-chart-swatch" style="background:${color};"></span><span style="overflow:hidden;text-overflow:ellipsis;flex:1;">${it.label}</span>${badge}<span style="color:#94a3b8;font-weight:600;">${it.count} (${pct}%)</span>`;
 		legend.appendChild(row);
 	});
 	body.appendChild(legend);
@@ -3442,15 +3545,16 @@ function discoverBuildPieChartCard(title, items, filterAttr) {
 	return card;
 }
 
-function discoverBuildBarChartCard(title, items, filterAttr) {
+function discoverBuildBarChartCard(title, items, filterAttr, stateOpts = null) {
 	const total = items.reduce((s, it) => s + it.count, 0);
 	const maxVal = Math.max(1, ...items.map(it => it.count));
 	const card = document.createElement('div');
 	card.className = 'cb-radar-chart-card';
 	card.dataset.chartFilter = filterAttr || '';
+	const activeCount = (stateOpts?.incSet?.size || 0) + (stateOpts?.excSet?.size || 0);
 	const head = document.createElement('div');
 	head.className = 'cb-radar-chart-title';
-	head.innerHTML = `<span>${title}</span><span style="color:#64748b;font-weight:500;">XY Count</span>`;
+	head.innerHTML = `<span>${title}${activeCount ? ` <span style="color:#60a5fa;font-weight:600;">(${activeCount})</span>` : ''}</span><span style="color:#64748b;font-weight:500;">XY Count</span>`;
 	card.appendChild(head);
 
 	const w = 230;
@@ -3469,9 +3573,14 @@ function discoverBuildBarChartCard(title, items, filterAttr) {
 		const color = it.color || RADAR_CHART_COLORS[idx % RADAR_CHART_COLORS.length];
 		const attr = it.value ? ` data-${filterAttr}="${it.value}"` : '';
 		const pct = total > 0 ? Math.round((it.count / total) * 100) : 0;
-		bars += `<rect x="${x}" y="${y}" width="${barW}" height="${Math.max(2, bh)}" rx="3" fill="${color}" class="cb-radar-chart-bar-hit"${attr}><title>${it.label}: ${it.count} (${pct}%)</title></rect>`;
+		const st = discoverGetChartItemState(it.value, stateOpts);
+		const barExtra = st === 'inc'
+			? ' stroke="#ffffff" stroke-width="1.6"'
+			: (st === 'exc' ? ' opacity="0.3" stroke="#f87171" stroke-width="1.2" stroke-dasharray="3 2"' : (st === 'dim' ? ' opacity="0.5"' : ''));
+		const lblColor = st === 'inc' ? '#ffffff' : (st === 'exc' ? '#f87171' : '#94a3b8');
+		bars += `<rect x="${x}" y="${y}" width="${barW}" height="${Math.max(2, bh)}" rx="3" fill="${color}" class="cb-radar-chart-bar-hit"${attr}${barExtra}><title>${it.label}: ${it.count} (${pct}%)</title></rect>`;
 		bars += `<text x="${x + barW / 2}" y="${Math.max(10, y - 3)}" text-anchor="middle" fill="#cbd5e1" font-size="9" font-weight="600">${it.count}</text>`;
-		bars += `<text x="${x + barW / 2}" y="${h - 7}" text-anchor="middle" fill="#94a3b8" font-size="9" class="cb-radar-chart-xlabel">${it.label}</text>`;
+		bars += `<text x="${x + barW / 2}" y="${h - 7}" text-anchor="middle" fill="${lblColor}" font-size="9" font-weight="${st === 'inc' ? '700' : '400'}" class="cb-radar-chart-xlabel">${it.label}</text>`;
 	});
 
 	const wrap = document.createElement('div');
@@ -3485,10 +3594,15 @@ function discoverRenderCharts() {
 	if(!box || !gDiscoverChartsOpen) {
 		return;
 	}
-	const rooms = gDiscoverFiltered || [];
+	const f = gDiscoverFilters;
+	const ageRooms = discoverFilterRooms(f, 'age');
+	const countryRooms = discoverFilterRooms(f, 'country');
+	const genderRooms = discoverFilterRooms(f, 'gender');
+	const qualRooms = discoverFilterRooms(f, 'quality');
 	box.replaceChildren();
 
-	// 1. Age XY Bar Chart (clickable ranges)
+	// 1. Age XY Bar Chart (clickable ranges, cross-filtered excluding age)
+	const { inc: ageInc, exc: ageExc } = discoverParseAgeFilter(f.ageRanges);
 	const ageBuckets = [
 		{ label: '18-20', min: 18, max: 20, count: 0, value: '18-20', color: '#3b82f6' },
 		{ label: '21-24', min: 21, max: 24, count: 0, value: '21-24', color: '#10b981' },
@@ -3497,16 +3611,20 @@ function discoverRenderCharts() {
 		{ label: '35-44', min: 35, max: 44, count: 0, value: '35-44', color: '#8b5cf6' },
 		{ label: '45+', min: 45, max: 99, count: 0, value: '45-99', color: '#06b6d4' }
 	];
-	rooms.forEach(r => {
+	ageRooms.forEach(r => {
 		if(typeof r.age !== 'number') return;
 		const b = ageBuckets.find(x => r.age >= x.min && r.age <= x.max);
 		if(b) b.count++;
 	});
-	box.appendChild(discoverBuildBarChartCard('Age Distribution (XY)', ageBuckets, 'chart-age'));
+	box.appendChild(discoverBuildBarChartCard('Age Distribution (XY)', ageBuckets, 'chart-age', {
+		incSet: new Set(ageInc),
+		excSet: new Set(ageExc)
+	}));
 
-	// 2. Top Countries Pie Chart
+	// 2. Top Countries Pie Chart (cross-filtered excluding country)
+	const { inc: cInc, exc: cExc } = discoverParseCountryFilter(f.country);
 	const countryMap = new Map();
-	rooms.forEach(r => {
+	countryRooms.forEach(r => {
 		const c = String(r.country || 'Unknown').trim().toUpperCase() || 'Unknown';
 		countryMap.set(c, (countryMap.get(c) || 0) + 1);
 	});
@@ -3514,17 +3632,20 @@ function discoverRenderCharts() {
 	const countryItems = sortedCountries.slice(0, 6).map(([c, count]) => ({
 		label: c,
 		count,
-		value: c === 'UNKNOWN' ? '' : c
+		value: c
 	}));
 	const otherCountries = sortedCountries.slice(6).reduce((s, x) => s + x[1], 0);
 	if(otherCountries > 0) {
 		countryItems.push({ label: 'Other', count: otherCountries, value: '' });
 	}
-	box.appendChild(discoverBuildPieChartCard('Countries (Pie)', countryItems, 'chart-country'));
+	box.appendChild(discoverBuildPieChartCard('Countries (Pie)', countryItems, 'chart-country', {
+		incSet: new Set(cInc),
+		excSet: new Set(cExc)
+	}));
 
-	// 3. Gender Pie Chart
+	// 3. Gender Pie Chart (cross-filtered excluding gender)
 	const gMap = { f: 0, c: 0, m: 0, t: 0 };
-	rooms.forEach(r => {
+	genderRooms.forEach(r => {
 		if(gMap[r.gender] !== undefined) gMap[r.gender]++;
 	});
 	const genderItems = [
@@ -3533,21 +3654,29 @@ function discoverRenderCharts() {
 		{ label: 'Men', count: gMap.m, value: 'm', color: '#10b981' },
 		{ label: 'Trans', count: gMap.t, value: 't', color: '#8b5cf6' }
 	].filter(it => it.count > 0);
-	box.appendChild(discoverBuildPieChartCard('Gender Mix (Pie)', genderItems, 'chart-gender'));
+	const activeG = Array.isArray(f.genders) && f.genders.length > 0 && f.genders.length < 4 ? new Set(f.genders) : new Set();
+	box.appendChild(discoverBuildPieChartCard('Gender Mix (Pie)', genderItems, 'chart-gender', {
+		incSet: activeG,
+		excSet: new Set()
+	}));
 
-	// 4. Resolution / Quality XY Bar Chart
+	// 4. Resolution / Quality XY Bar Chart (cross-filtered excluding quality)
+	const { inc: qInc, exc: qExc } = discoverParseQualityFilter(f.qualities);
 	const qBuckets = [
 		{ label: '1440p+', value: '1440p+', count: 0, color: '#f59e0b' },
 		{ label: '1080p', value: '1080p', count: 0, color: '#10b981' },
 		{ label: '720p', value: '720p', count: 0, color: '#3b82f6' },
 		{ label: 'SD', value: 'SD', count: 0, color: '#64748b' }
 	];
-	rooms.forEach(r => {
+	qualRooms.forEach(r => {
 		const tier = discoverGetRoomQualityTier(r);
 		const qb = qBuckets.find(x => x.value === tier);
 		if(qb) qb.count++;
 	});
-	box.appendChild(discoverBuildBarChartCard('Stream Quality (XY)', qBuckets, 'chart-qual'));
+	box.appendChild(discoverBuildBarChartCard('Stream Quality (XY)', qBuckets, 'chart-qual', {
+		incSet: new Set(qInc),
+		excSet: new Set(qExc)
+	}));
 }
 
 function discoverRenderTagBubbles() {
@@ -3662,28 +3791,39 @@ function discoverRefreshPresetDropdown() {
 	});
 }
 
-function discoverApplyFilters(fromProbe = false) {
-	discoverSaveFilters();
-	const f = gDiscoverFilters;
+function discoverRoomMatchesAgeBounds(age, b) {
+	if(typeof age !== 'number') return false;
+	if(b.min !== null && age < b.min) return false;
+	if(b.max !== null && age > b.max) return false;
+	return true;
+}
+
+function discoverFilterRooms(f, skipDimension = null) {
 	const activeGenders = f.genders.length > 0 ? f.genders : ['f', 'm', 'c', 't'];
 	const qTokens = f.q.trim().toLowerCase().split(/\s+/).filter(Boolean);
 	const incTags = f.includeTags.split(',').map(s => s.trim().toLowerCase().replace(/^#/, '')).filter(Boolean);
 	const excTags = f.excludeTags.split(',').map(s => s.trim().toLowerCase().replace(/^#/, '')).filter(Boolean);
-	const countryTokens = f.country.split(',').map(s => s.trim().toUpperCase()).filter(Boolean);
-	const incCountries = countryTokens.filter(c => !c.startsWith('-'));
-	const excCountries = countryTokens.filter(c => c.startsWith('-')).map(c => c.slice(1)).filter(Boolean);
+	const { inc: incCountries, exc: excCountries } = discoverParseCountryFilter(f.country);
 	const { inc: incQuals, exc: excQuals } = discoverParseQualityFilter(f.qualities);
+	let { inc: incAgeToks, exc: excAgeToks } = discoverParseAgeFilter(f.ageRanges);
+	const minAgeStr = String(f.minAge ?? '').trim();
+	const maxAgeStr = String(f.maxAge ?? '').trim();
+	if(incAgeToks.length === 1 && excAgeToks.length === 0 && (minAgeStr || maxAgeStr) && discoverNormalizeAgeKey(minAgeStr, maxAgeStr) !== incAgeToks[0]) {
+		incAgeToks = [];
+	}
+	const incAgeBounds = incAgeToks.map(discoverParseAgeRangeBounds).filter(b => b.key);
+	const excAgeBounds = excAgeToks.map(discoverParseAgeRangeBounds).filter(b => b.key);
 	const minV = f.minViewers !== '' ? parseInt(f.minViewers, 10) : null;
 	const maxV = f.maxViewers !== '' ? parseInt(f.maxViewers, 10) : null;
 	const minAge = f.minAge !== '' ? parseInt(f.minAge, 10) : null;
 	const maxAge = f.maxAge !== '' ? parseInt(f.maxAge, 10) : null;
 	const minOnlineSec = f.minOnlineMins !== '' ? (parseInt(f.minOnlineMins, 10) * 60) : null;
 
-	const filtered = gDiscoverRooms.filter(r => {
+	return gDiscoverRooms.filter(r => {
 		if(gDiscoverDismissed.has(r.username)) {
 			return false;
 		}
-		if(!activeGenders.includes(r.gender)) {
+		if(skipDimension !== 'gender' && !activeGenders.includes(r.gender)) {
 			return false;
 		}
 		if(f.hdOnly && !r.isHd) {
@@ -3704,22 +3844,37 @@ function discoverApplyFilters(fromProbe = false) {
 		if(maxV !== null && r.numUsers > maxV) {
 			return false;
 		}
-		if(minAge !== null && (r.age === null || r.age < minAge)) {
-			return false;
-		}
-		if(maxAge !== null && (r.age === null || r.age > maxAge)) {
-			return false;
+		if(skipDimension !== 'age') {
+			if(incAgeBounds.length > 0 || excAgeBounds.length > 0) {
+				if(incAgeBounds.length > 0 && !incAgeBounds.some(b => discoverRoomMatchesAgeBounds(r.age, b))) {
+					return false;
+				}
+				if(excAgeBounds.length > 0 && excAgeBounds.some(b => discoverRoomMatchesAgeBounds(r.age, b))) {
+					return false;
+				}
+			}
+			else {
+				if(minAge !== null && (r.age === null || r.age < minAge)) {
+					return false;
+				}
+				if(maxAge !== null && (r.age === null || r.age > maxAge)) {
+					return false;
+				}
+			}
 		}
 		if(minOnlineSec !== null && r.secondsOnline < minOnlineSec) {
 			return false;
 		}
-		if(incCountries.length > 0 && !incCountries.includes(r.country)) {
-			return false;
+		if(skipDimension !== 'country') {
+			const roomCountry = String(r.country || '').trim().toUpperCase() || 'UNKNOWN';
+			if(incCountries.length > 0 && !incCountries.includes(roomCountry)) {
+				return false;
+			}
+			if(excCountries.length > 0 && excCountries.includes(roomCountry)) {
+				return false;
+			}
 		}
-		if(excCountries.length > 0 && excCountries.includes(r.country)) {
-			return false;
-		}
-		if(incQuals.length > 0 || excQuals.length > 0) {
+		if(skipDimension !== 'quality' && (incQuals.length > 0 || excQuals.length > 0)) {
 			const tier = discoverGetRoomQualityTier(r);
 			if(incQuals.length > 0 && !incQuals.includes(tier)) {
 				return false;
@@ -3763,6 +3918,12 @@ function discoverApplyFilters(fromProbe = false) {
 		}
 		return true;
 	});
+}
+
+function discoverApplyFilters(fromProbe = false) {
+	discoverSaveFilters();
+	const f = gDiscoverFilters;
+	const filtered = discoverFilterRooms(f, null);
 
 	if(f.sort === 'random') {
 		for(let i = filtered.length - 1; i > 0; i--) {
@@ -4057,6 +4218,9 @@ function discoverStartPreview(card, username, manual = false) {
 		return;
 	}
 	const video = document.createElement('video');
+	video.setAttribute('autoplay', '');
+	video.setAttribute('playsinline', '');
+	video.setAttribute('muted', '');
 	video.autoplay = true;
 	video.playsInline = true;
 	video.muted = true;
@@ -4524,6 +4688,23 @@ function discoverSyncAutoPreviews() {
 			discoverStartPreview(card, uname, false);
 		}
 	});
+	if(targetCards.length === 0 && !discoverSyncAutoPreviews._retryTimer) {
+		const gridEl = document.getElementById('cb-enh-disc-grid');
+		const cardCount = gridEl ? gridEl.querySelectorAll('.cb-enh-disc-card[data-username]').length : 0;
+		const attempt = discoverSyncAutoPreviews._retryAttempt || 0;
+		if(cardCount > 0 && gridEl && (gridEl.scrollTop || 0) < 20 && attempt < 30) {
+			discoverSyncAutoPreviews._retryAttempt = attempt + 1;
+			discoverSyncAutoPreviews._retryTimer = setTimeout(() => {
+				discoverSyncAutoPreviews._retryTimer = null;
+				if(gDiscoverOpen && !gTheaterOpen && (gDiscoverLiveMode === 'auto' || gDiscoverLiveMode === 'row')) {
+					discoverSyncAutoPreviews();
+				}
+			}, 150);
+		}
+	}
+	else if(targetCards.length > 0) {
+		discoverSyncAutoPreviews._retryAttempt = 0;
+	}
 	// Pre-warm HLS playlist URLs for adjacent off-screen rows so scrolling stays instant
 	let warmed = 0;
 	for(const card of bufferCards) {
@@ -4881,6 +5062,9 @@ function initDiscover() {
 	const bindInput = (id, key, isNumeric = false) => {
 		document.getElementById(id)?.addEventListener('input', (e) => {
 			gDiscoverFilters[key] = isNumeric ? e.target.value : e.target.value;
+			if(key === 'minAge' || key === 'maxAge') {
+				gDiscoverFilters.ageRanges = '';
+			}
 			gDiscoverRenderLimit = 150;
 			discoverApplyFilters();
 		});
@@ -5030,6 +5214,55 @@ function initDiscover() {
 		discoverApplyFilters();
 	};
 
+	const toggleAgeRange = (minStr, maxStr, targetMode) => {
+		const key = discoverNormalizeAgeKey(minStr, maxStr);
+		if(!key) {
+			gDiscoverFilters.ageRanges = '';
+			gDiscoverFilters.minAge = '';
+			gDiscoverFilters.maxAge = '';
+			gDiscoverRenderLimit = 150;
+			discoverSyncInputsFromFilters();
+			discoverApplyFilters();
+			return;
+		}
+		let { inc, exc } = discoverParseAgeFilter(gDiscoverFilters.ageRanges);
+		if(inc.length === 0 && exc.length === 0 && (gDiscoverFilters.minAge || gDiscoverFilters.maxAge)) {
+			const curKey = discoverNormalizeAgeKey(gDiscoverFilters.minAge, gDiscoverFilters.maxAge);
+			if(curKey) inc = [curKey];
+		}
+		if(targetMode === 'exc') {
+			inc = inc.filter(x => x !== key);
+			if(exc.includes(key)) {
+				exc = exc.filter(x => x !== key);
+			}
+			else {
+				exc.push(key);
+			}
+		}
+		else {
+			exc = exc.filter(x => x !== key);
+			if(inc.includes(key)) {
+				inc = inc.filter(x => x !== key);
+			}
+			else {
+				inc.push(key);
+			}
+		}
+		gDiscoverFilters.ageRanges = discoverFormatCountryFilter(inc, exc);
+		if(inc.length === 1 && exc.length === 0) {
+			const b = discoverParseAgeRangeBounds(inc[0]);
+			gDiscoverFilters.minAge = b.min !== null ? String(b.min) : '';
+			gDiscoverFilters.maxAge = b.max !== null ? String(b.max) : '';
+		}
+		else {
+			gDiscoverFilters.minAge = '';
+			gDiscoverFilters.maxAge = '';
+		}
+		gDiscoverRenderLimit = 150;
+		discoverSyncInputsFromFilters();
+		discoverApplyFilters();
+	};
+
 	window.addEventListener('popstate', () => {
 		if(gDiscoverOpen) {
 			discoverClose(true);
@@ -5063,6 +5296,31 @@ function initDiscover() {
 		if(qualBubble) {
 			e.preventDefault();
 			toggleQualityBubble(qualBubble.dataset.qual, 'exc');
+			return;
+		}
+		const agePill = e.target.closest('.cb-enh-disc-age-pill[data-min]');
+		if(agePill && (agePill.dataset.min || agePill.dataset.max)) {
+			e.preventDefault();
+			toggleAgeRange(agePill.dataset.min || '', agePill.dataset.max || '', 'exc');
+			return;
+		}
+		const chartAge = e.target.closest('[data-chart-age]');
+		if(chartAge) {
+			e.preventDefault();
+			const [mn, mx] = String(chartAge.dataset.chartAge || '').split('-');
+			toggleAgeRange(mn || '', mx || '', 'exc');
+			return;
+		}
+		const chartCountry = e.target.closest('[data-chart-country]');
+		if(chartCountry && chartCountry.dataset.chartCountry) {
+			e.preventDefault();
+			toggleCountryBubble(chartCountry.dataset.chartCountry, 'exc');
+			return;
+		}
+		const chartQual = e.target.closest('[data-chart-qual]');
+		if(chartQual && chartQual.dataset.chartQual) {
+			e.preventDefault();
+			toggleQualityBubble(chartQual.dataset.chartQual, 'exc');
 		}
 	});
 
@@ -5222,37 +5480,23 @@ function initDiscover() {
 				document.getElementById('cb-enh-disc-min-age')?.focus();
 				return;
 			}
-			gDiscoverFilters.minAge = agePill.dataset.min || '';
-			gDiscoverFilters.maxAge = agePill.dataset.max || '';
-			gDiscoverRenderLimit = 150;
-			discoverSyncInputsFromFilters();
-			discoverApplyFilters();
+			toggleAgeRange(agePill.dataset.min || '', agePill.dataset.max || '', e.shiftKey ? 'exc' : gDiscoverTagClickMode);
 			return;
 		}
 		const chartAge = e.target.closest('[data-chart-age]');
 		if(chartAge) {
 			const [mn, mx] = String(chartAge.dataset.chartAge || '').split('-');
-			if(gDiscoverFilters.minAge === mn && gDiscoverFilters.maxAge === mx) {
-				gDiscoverFilters.minAge = '';
-				gDiscoverFilters.maxAge = '';
-			}
-			else {
-				gDiscoverFilters.minAge = mn || '';
-				gDiscoverFilters.maxAge = mx || '';
-			}
-			gDiscoverRenderLimit = 150;
-			discoverSyncInputsFromFilters();
-			discoverApplyFilters();
+			toggleAgeRange(mn || '', mx || '', e.shiftKey ? 'exc' : gDiscoverTagClickMode);
 			return;
 		}
 		const chartCountry = e.target.closest('[data-chart-country]');
 		if(chartCountry && chartCountry.dataset.chartCountry) {
-			toggleCountryBubble(chartCountry.dataset.chartCountry, 'inc');
+			toggleCountryBubble(chartCountry.dataset.chartCountry, e.shiftKey ? 'exc' : gDiscoverTagClickMode);
 			return;
 		}
 		const chartQual = e.target.closest('[data-chart-qual]');
 		if(chartQual && chartQual.dataset.chartQual) {
-			toggleQualityBubble(chartQual.dataset.chartQual, 'inc');
+			toggleQualityBubble(chartQual.dataset.chartQual, e.shiftKey ? 'exc' : gDiscoverTagClickMode);
 			return;
 		}
 		const chartGender = e.target.closest('[data-chart-gender]');
@@ -5639,6 +5883,7 @@ let gTheaterHls = null;
 let gTheaterReq = null;
 let gTheaterChatVisible = localStorage.getItem(THEATER_CHAT_KEY) === '1';
 let gTheaterIframeObserver = null;
+let gTheaterIframeFallbackTimer = null;
 
 function roomTheaterEnsureDOM() {
 	if(document.getElementById('cb-enh-theater-overlay')) {
@@ -5646,24 +5891,39 @@ function roomTheaterEnsureDOM() {
 	}
 	addStyle(`
 		#cb-enh-theater-overlay {
-			display: none; position: fixed; inset: 0; width: 100vw; height: 100vh; z-index: 99998;
-			background: #020617; flex-direction: column; color: #f8fafc;
-			font-family: system-ui, -apple-system, sans-serif;
+			display: none; position: fixed; inset: 0; width: 100%; height: 100%; max-height: 100%; z-index: 99998;
+			background: #020617; flex-direction: column; color: #f8fafc; box-sizing: border-box;
+			font-family: system-ui, -apple-system, sans-serif; overflow: hidden;
 		}
 		#cb-enh-theater-overlay.open { display: flex; }
 		#cb-enh-theater-bar {
-			display: flex; align-items: center; justify-content: space-between; gap: 10px; flex: 0 0 auto;
-			padding: 8px 14px; background: #0f172a; border-bottom: 1px solid #1e293b;
+			display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 10px; flex: 0 0 auto;
+			padding: 6px 12px; background: #0f172a; border-bottom: 1px solid #1e293b;
+			box-sizing: border-box; max-width: 100%;
 		}
-		#cb-enh-theater-left { display: flex; align-items: center; gap: 10px; min-width: 0; }
-		#cb-enh-theater-title { font-size: 15px; font-weight: 700; color: #60a5fa; text-decoration: none; }
+		#cb-enh-theater-left { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; min-width: 80px; flex: 0 1 auto; max-width: 240px; }
+		#cb-enh-theater-title { font-size: 15px; font-weight: 700; color: #60a5fa; text-decoration: none; word-break: break-word; }
 		#cb-enh-theater-title:hover { text-decoration: underline; }
 		#cb-enh-theater-location {
 			display: none; font-size: 12px; color: #cbd5e1; background: #1e293b;
 			border: 1px solid #334155; border-radius: 5px; padding: 2px 7px; white-space: nowrap;
 		}
 		#cb-enh-theater-status { font-size: 12px; color: #94a3b8; }
-		#cb-enh-theater-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+		#cb-enh-theater-actions { display: flex; align-items: center; justify-content: flex-end; gap: 6px; flex-wrap: wrap; flex: 1 1 260px; min-width: 0; }
+		.cb-radar-sys-btns {
+			display: inline-flex; flex-wrap: nowrap; align-items: center; gap: 6px; flex: 0 0 auto;
+		}
+		@media (max-width: 1180px) {
+			#cb-enh-theater-actions { order: 3; flex: 1 1 100%; justify-content: flex-start; }
+		}
+		#cb-enh-theater-audio-flash {
+			position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%) scale(0.92);
+			background: rgba(15, 23, 42, 0.86); color: #f8fafc; border: 1px solid #475569;
+			border-radius: 999px; padding: 10px 18px; font-size: 15px; font-weight: 700;
+			pointer-events: none; opacity: 0; transition: opacity 0.16s ease, transform 0.16s ease;
+			z-index: 4;
+		}
+		#cb-enh-theater-audio-flash.show { opacity: 1; transform: translate(-50%, -50%) scale(1); }
 		.cb-enh-theater-btn {
 			background: #1e293b; color: #e2e8f0; border: 1px solid #334155;
 			border-radius: 6px; padding: 5px 10px; font-size: 12px; font-weight: 600;
@@ -5787,16 +6047,19 @@ function roomTheaterEnsureDOM() {
 					<button type="button" class="cb-enh-theater-btn" id="cb-enh-theater-open-discover-btn" title="Go to Discover">🔍 Discover</button>
 					<button type="button" class="cb-enh-theater-btn" id="cb-enh-theater-open-stage-btn" title="Go to Live Stage">🎬 Stage</button>
 					<button type="button" class="cb-enh-theater-btn active" id="cb-enh-theater-chat-toggle">Chat: On</button>
-					<button type="button" class="cb-enh-theater-btn" id="cb-enh-theater-fullscreen" title="Toggle Fullscreen">Fullscreen</button>
 					<a class="cb-enh-theater-btn" id="cb-enh-theater-open-link" href="#" target="_blank" rel="noopener">Open Tab</a>
 					<button type="button" class="cb-enh-theater-btn" id="cb-enh-theater-settings" title="Global Settings &amp; User Guide">⚙</button>
-					<button type="button" class="cb-enh-theater-btn danger" id="cb-enh-theater-close" title="Return (Esc)">✕ Back</button>
+					<span class="cb-radar-sys-btns">
+						<button type="button" class="cb-enh-theater-btn" id="cb-enh-theater-fullscreen" title="Toggle Fullscreen">Fullscreen</button>
+						<button type="button" class="cb-enh-theater-btn danger" id="cb-enh-theater-close" title="Return (Esc)">✕ Back</button>
+					</span>
 				</div>
 			</div>
 			<div id="cb-enh-theater-body">
 				<div id="cb-enh-theater-video-wrap" title="Click video to toggle audio">
 					<video id="cb-enh-theater-video" autoplay playsinline></video>
 					<div id="cb-enh-theater-video-status">Connecting...</div>
+					<div id="cb-enh-theater-audio-flash"></div>
 				</div>
 				<div id="cb-enh-theater-chat-wrap">
 					<div id="cb-enh-theater-chat-loading">Loading room chat...</div>
@@ -6107,7 +6370,33 @@ function roomTheaterShowChatFallback() {
 	}
 }
 
+function roomTheaterClampEmbedLayout(doc) {
+	if(!doc) return;
+	doc.querySelectorAll('.BaseRoomContents, [data-testid="room-top-section-wrapper"], .topSectionWrapper, .embedChatTabContainer, #ChatTabContainer').forEach((el) => {
+		try {
+			if(el.style.minWidth !== '0px') el.style.minWidth = '0px';
+			if(el.style.maxWidth !== '100%') el.style.maxWidth = '100%';
+			if(el.style.width !== '100%') el.style.width = '100%';
+			if(el.style.boxSizing !== 'border-box') el.style.boxSizing = 'border-box';
+		}
+		catch(_e) {}
+	});
+	doc.querySelectorAll('[data-msg-scroll-wrapper], .msg-list-wrapper-split').forEach((wrap) => {
+		try {
+			if(!wrap.dataset?.cbRadarInitScroll && wrap.scrollHeight > wrap.clientHeight) {
+				if(wrap.dataset) wrap.dataset.cbRadarInitScroll = '1';
+				wrap.scrollTop = wrap.scrollHeight;
+			}
+		}
+		catch(_e) {}
+	});
+}
+
 function roomTheaterIsolateIframeChat(iframe) {
+	if(gTheaterIframeFallbackTimer) {
+		clearTimeout(gTheaterIframeFallbackTimer);
+		gTheaterIframeFallbackTimer = null;
+	}
 	let doc;
 	try {
 		doc = iframe.contentDocument;
@@ -6125,28 +6414,67 @@ function roomTheaterIsolateIframeChat(iframe) {
 		st.id = 'cb-enh-theater-iframe-css';
 		st.textContent = `
 			#header, #desktop-spa-header, .top-section, #footer-holder,
+			#VideoPanel, .VideoPanel, .embedVideoPanel, [data-testid="video-panel"],
 			#VideoPanel video, .video-js, [data-testid="video-player"], .TheatermodeVideo, #player,
-			.ad, .vote-banner, .MoreRooms, .BioContents, .pm_notifications_container {
+			.ad, .vote-banner, .MoreRooms, .BioContents, .pm_notifications_container,
+			.offlineContentContainer, .resizeHandle {
 				display: none !important;
 			}
 			html, body {
-				margin: 0 !important; padding: 0 !important; overflow-x: hidden !important;
+				margin: 0 !important; padding: 0 !important; overflow: hidden !important;
 				min-width: 0 !important; width: 100% !important; height: 100% !important;
+				box-sizing: border-box !important;
 			}
-			#VideoPanel, .VideoPanel, [data-testid="video-panel"],
-			.BaseRoomContents, #main, .content, #ChatTabContents {
+			#main, #main > div, .BaseRoomContents, [data-testid="room-top-section-wrapper"], .topSectionWrapper,
+			#ChatTabContainer, .embedChatTabContainer, [data-testid="chat-tab-container"] {
+				display: flex !important; flex-direction: column !important; flex: 1 1 0 !important;
 				width: 100% !important; min-width: 0 !important; max-width: 100% !important;
-				margin: 0 !important; padding: 0 !important;
+				height: 100% !important; min-height: 0 !important; max-height: 100% !important;
+				margin: 0 !important; padding: 0 !important; left: 0 !important; right: 0 !important;
+				border: none !important; box-sizing: border-box !important; overflow: hidden !important;
+			}
+			#ChatTabContainer > #tab-row, #ChatTabContainer > .tabHandlesRow {
+				flex: 0 0 auto !important;
+			}
+			#ChatTabContainer > .window {
+				position: relative !important; flex: 1 1 0 !important; min-height: 0 !important;
+				height: auto !important; max-height: 100% !important; width: 100% !important;
+				overflow: hidden !important;
+			}
+			#ChatTabContainer > .window > div {
+				width: 100% !important; height: 100% !important; min-height: 0 !important;
+				max-height: 100% !important; overflow-y: auto !important; box-sizing: border-box !important;
+			}
+			#ChatTabContents, .TheatermodeChatDivChat, .TheatermodeChatDivPm, #FVChatTabContents {
+				width: 100% !important; min-width: 0 !important; max-width: 100% !important;
+				height: 100% !important; min-height: 0 !important; max-height: 100% !important;
+				overflow: hidden !important; box-sizing: border-box !important;
+			}
+			[data-msg-scroll-wrapper], .msg-list-wrapper-split {
+				flex: 1 1 0 !important; min-height: 0 !important; max-height: 100% !important;
+				overflow-y: auto !important; overflow-x: hidden !important;
+				overscroll-behavior: contain !important;
 			}
 		`;
 		doc.head.appendChild(st);
 	}
 	roomTheaterStripIframeVideo(doc);
+	roomTheaterClampEmbedLayout(doc);
 	if(gTheaterIframeObserver) {
 		gTheaterIframeObserver.disconnect();
 	}
+	let obsScheduled = false;
 	gTheaterIframeObserver = new MutationObserver(() => {
-		roomTheaterStripIframeVideo(doc);
+		if(obsScheduled) return;
+		obsScheduled = true;
+		const run = () => {
+			obsScheduled = false;
+			if(!gTheaterOpen) return;
+			roomTheaterStripIframeVideo(doc);
+			roomTheaterClampEmbedLayout(doc);
+		};
+		if(typeof requestAnimationFrame === 'function') requestAnimationFrame(run);
+		else setTimeout(run, 16);
 	});
 	gTheaterIframeObserver.observe(doc.body, { childList: true, subtree: true });
 	const loading = document.getElementById('cb-enh-theater-chat-loading');
@@ -6156,6 +6484,10 @@ function roomTheaterIsolateIframeChat(iframe) {
 }
 
 function roomTheaterStopStream() {
+	if(gTheaterIframeFallbackTimer) {
+		clearTimeout(gTheaterIframeFallbackTimer);
+		gTheaterIframeFallbackTimer = null;
+	}
 	if(gTheaterReq && typeof gTheaterReq.abort === 'function') {
 		gTheaterReq.abort();
 		gTheaterReq = null;
@@ -6301,14 +6633,19 @@ function roomTheaterOpen(username, forceMuted = null) {
 		chatLoading.style.display = 'flex';
 	}
 	if(iframe) {
+		if(gTheaterIframeFallbackTimer) {
+			clearTimeout(gTheaterIframeFallbackTimer);
+			gTheaterIframeFallbackTimer = null;
+		}
 		iframe.style.display = 'block';
 		iframe.onload = () => {
 			if(gTheaterOpen && gTheaterRoom === username) {
 				roomTheaterIsolateIframeChat(iframe);
 			}
 		};
-		iframe.src = '/' + encodeURIComponent(username) + '/';
-		setTimeout(() => {
+		iframe.src = '/embed/' + encodeURIComponent(username) + '/?embed_video_only=0&disable_sound=1';
+		gTheaterIframeFallbackTimer = setTimeout(() => {
+			gTheaterIframeFallbackTimer = null;
 			if(gTheaterOpen && gTheaterRoom === username && chatLoading && chatLoading.style.display !== 'none') {
 				roomTheaterIsolateIframeChat(iframe);
 			}
@@ -6573,6 +6910,13 @@ function initRoomTheater() {
 				video.play().catch(() => {});
 			}
 			roomTheaterSyncMuteBtn();
+			const flash = document.getElementById('cb-enh-theater-audio-flash');
+			if(flash) {
+				flash.textContent = video.muted ? '🔇 Muted' : '🔊 Audio On';
+				flash.classList.add('show');
+				clearTimeout(flash._hideTimer);
+				flash._hideTimer = setTimeout(() => flash.classList.remove('show'), 900);
+			}
 		}
 	});
 

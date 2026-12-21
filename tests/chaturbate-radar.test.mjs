@@ -321,6 +321,19 @@ function createMockEnv() {
       this.children.unshift(child);
     }
 
+    insertBefore(child, refNode) {
+      if (!refNode) {
+        this.appendChild(child);
+        return child;
+      }
+      if (child.parentNode) child.parentNode.removeChild(child);
+      const idx = this.children.indexOf(refNode);
+      child.parentNode = this;
+      if (idx >= 0) this.children.splice(idx, 0, child);
+      else this.children.push(child);
+      return child;
+    }
+
     removeChild(child) {
       const idx = this.children.indexOf(child);
       if (idx >= 0) {
@@ -393,6 +406,9 @@ function createMockEnv() {
       evt.target = evt.target || this;
       let stopped = false;
       evt.stopPropagation = () => {
+        stopped = true;
+      };
+      evt.stopImmediatePropagation = () => {
         stopped = true;
       };
       evt.preventDefault = () => {
@@ -1185,12 +1201,56 @@ test('interactive Pie & XY charts open, render 4 SVG cards, and update live with
     assert.equal(env.eval('gDiscoverFilters.maxAge'), '24');
     assert.equal(env.eval('gDiscoverFiltered.every(r => r.age >= 21 && r.age <= 24)'), true);
 
-    // Click country legend item for US -> filters to US and updates chart totals
+    // Click country legend item for US -> filters to US, keeps full Countries Pie intact, and highlights US in legend
+    const totalCountryLegendBefore = chartsEl.querySelectorAll('.cb-radar-chart-card[data-chart-filter="chart-country"] .cb-radar-chart-leg-item').length;
     const usLeg = chartsEl.querySelector('.cb-radar-chart-leg-item[data-chart-country="US"]');
     assert.ok(usLeg, 'Expected US item in Countries Pie legend');
     usLeg.click();
     assert.equal(env.eval('gDiscoverFilters.country'), 'US');
     assert.equal(env.eval('gDiscoverFiltered.every(r => r.country === "US")'), true);
+    const totalCountryLegendAfter = chartsEl.querySelectorAll('.cb-radar-chart-card[data-chart-filter="chart-country"] .cb-radar-chart-leg-item').length;
+    assert.equal(totalCountryLegendAfter, totalCountryLegendBefore, 'Countries Pie should keep all slices/legend items when filtered by country');
+    const usLegAfter = chartsEl.querySelector('.cb-radar-chart-leg-item[data-chart-country="US"]');
+    assert.equal(usLegAfter.classList.contains('inc'), true, 'US legend item should be highlighted as included');
+
+    // Multi-select + exclude Age presets
+    const pillAll = document.querySelector('.cb-enh-disc-age-pill[data-min=""][data-max=""]');
+    pillAll.click();
+    usLeg.click(); // clear US filter
+    const p18 = document.querySelector('.cb-enh-disc-age-pill[data-min="18"][data-max="21"]');
+    const p26 = document.querySelector('.cb-enh-disc-age-pill[data-min="26"][data-max="30"]');
+    p18.click();
+    p26.click();
+    assert.equal(p18.classList.contains('inc'), true);
+    assert.equal(p26.classList.contains('inc'), true);
+    assert.equal(env.eval('gDiscoverFiltered.every(r => (r.age >= 18 && r.age <= 21) || (r.age >= 26 && r.age <= 30))'), true);
+    // Exclude 26-30 via right-click (contextmenu)
+    p26.dispatchEvent({ type: 'contextmenu', bubbles: true, cancelable: true });
+    assert.equal(p26.classList.contains('exc'), true);
+    assert.equal(env.eval('gDiscoverFiltered.every(r => r.age >= 18 && r.age <= 21)'), true);
+
+    // Exclude via − Exclude mode button (touchscreen workflow)
+    pillAll.click();
+    document.getElementById('cb-enh-disc-mode-exc').click();
+    const p40 = document.querySelector('.cb-enh-disc-age-pill[data-min="40"][data-max=""]');
+    p40.click();
+    assert.equal(p40.classList.contains('exc'), true);
+    assert.equal(env.eval('gDiscoverFiltered.every(r => r.age < 40)'), true);
+    document.getElementById('cb-enh-disc-mode-inc').click();
+    pillAll.click();
+
+    // UNKNOWN country include/exclude via Countries Pie legend
+    env.eval(`
+      gDiscoverRooms.push({ username: 'unk_room', gender: 'f', age: 24, numUsers: 50, country: '', tags: ['hd'], subject: 'hi', languages: 'en', showType: 'public', isHd: true, isNew: false, secondsOnline: 100 });
+      discoverApplyFilters();
+    `);
+    const unkLeg = chartsEl.querySelector('.cb-radar-chart-leg-item[data-chart-country="UNKNOWN"]');
+    assert.ok(unkLeg, 'Expected UNKNOWN item in Countries Pie legend');
+    unkLeg.click();
+    assert.equal(env.eval('gDiscoverFiltered.every(r => !r.country)'), true);
+    document.getElementById('cb-enh-disc-mode-exc').click();
+    unkLeg.click();
+    assert.equal(env.eval('gDiscoverFiltered.some(r => r.username === "unk_room")'), false);
   } finally {
     env.cleanup();
   }
@@ -1412,6 +1472,62 @@ test('theater Discover button, Next cycling Discover updates In Stage, and refre
     await env.flush(40);
     assert.equal(env.eval('gDiscoverOpen'), false);
     assert.equal(env.eval('gStageOpen'), true);
+  } finally {
+    env.cleanup();
+  }
+});
+
+test('v1.0.13.0 backport: Theater /embed/ chat, 100% height + sys-btns alignment, and Stage micro-drag audio', async () => {
+  const env = createMockEnv();
+  try {
+    const { document } = env;
+    env.eval(`
+      gDiscoverRooms = (${JSON.stringify(env.makeRooms(4))});
+      roomTheaterOpen('model_1');
+    `);
+    await env.flush(40);
+
+    // 1. Theater /embed/ iframe URL & sys-btns grouping
+    const iframe = document.getElementById('cb-enh-theater-iframe');
+    assert.equal(iframe.src, '/embed/model_1/?embed_video_only=0&disable_sound=1');
+    const sysBtns = document.querySelector('#cb-enh-theater-bar .cb-radar-sys-btns');
+    assert.ok(sysBtns, 'Expected .cb-radar-sys-btns inside #cb-enh-theater-bar');
+    assert.ok(sysBtns.querySelector('#cb-enh-theater-fullscreen'), 'Expected #cb-enh-theater-fullscreen in .cb-radar-sys-btns');
+    assert.ok(sysBtns.querySelector('#cb-enh-theater-close'), 'Expected #cb-enh-theater-close in .cb-radar-sys-btns');
+
+    // 2. Non-fullscreen height: 100% (no 100vh) on #cb-enh-theater-overlay
+    const stylesText = Array.from(document.querySelectorAll('style')).map(s => s.textContent).join('\n');
+    const overlayRule = stylesText.match(/#cb-enh-theater-overlay\s*\{[^}]*\}/)?.[0] || '';
+    assert.ok(overlayRule.includes('height: 100%'), 'Expected height: 100% on #cb-enh-theater-overlay');
+    assert.equal(overlayRule.includes('100vh'), false, 'Did not expect 100vh on #cb-enh-theater-overlay');
+
+    // 3. Video click toggles mute and updates audio flash badge
+    const wrap = document.getElementById('cb-enh-theater-video-wrap');
+    const video = document.getElementById('cb-enh-theater-video');
+    const flash = document.getElementById('cb-enh-theater-audio-flash');
+    assert.ok(flash, 'Expected #cb-enh-theater-audio-flash');
+    video.muted = true;
+    wrap.click();
+    assert.equal(video.muted, false);
+    assert.equal(flash.textContent, '🔊 Audio On');
+    assert.equal(flash.classList.contains('show'), true);
+
+    // 4. .embedVideoPanel hidden in iframe CSS & Stage micro-drag allows click audio
+    assert.equal(env.eval(`roomTheaterIsolateIframeChat.toString().includes('.embedVideoPanel')`), true);
+    env.eval(`
+      roomTheaterClose(true);
+      stageAddRoom('model_1', true);
+    `);
+    await env.flush(40);
+    const tile = document.querySelector('.cb-enh-stage-tile[data-username="model_1"]');
+    assert.ok(tile, 'Expected Stage tile for model_1');
+    const tileVideo = tile.querySelector('video');
+    tileVideo.muted = true;
+    tile.click();
+    assert.equal(tileVideo.muted, false, 'Expected tile.click() to unmute');
+    tile.dispatchEvent({ type: 'dragstart', bubbles: true, clientX: 100, clientY: 100, dataTransfer: { setData() {} } });
+    tile.dispatchEvent({ type: 'dragend', bubbles: true, clientX: 102, clientY: 101 });
+    assert.equal(tileVideo.muted, true, 'Expected Stage micro-drag dragend to toggle audio back to muted');
   } finally {
     env.cleanup();
   }
